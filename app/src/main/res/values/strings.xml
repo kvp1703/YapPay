@@ -5,6 +5,8 @@
     <string name="widget_today">Today</string>
     <string name="widget_zero">₹0</string>
     <string name="widget_tap_to_speak">Tap, then hold</string>
+    <string name="widget_open">Open</string>
+    <string name="widget_open_app">Open YapPay app</string>
     <string name="widget_brand">YapPay</string>
     <string name="widget_auto_saves">Auto-saves</string>
     <string name="widget_this_month">This month</string>

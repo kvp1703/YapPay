@@ -4,16 +4,20 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -57,8 +61,6 @@ import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SelectableDates
@@ -80,16 +82,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -111,6 +115,7 @@ import com.yappay.app.ui.addedit.SayItPill
 import com.yappay.app.ui.components.AtelierButton
 import com.yappay.app.ui.components.AtelierButtonKind
 import com.yappay.app.ui.components.AtelierSnackbarBubble
+import com.yappay.app.ui.components.CategoryPickerSheet
 import com.yappay.app.ui.components.CategoryTile
 import com.yappay.app.ui.components.CircleAction
 import com.yappay.app.ui.components.DashedPill
@@ -128,9 +133,33 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.PI
-import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
+
+private const val SUCCESS_ANIM_MS = 780L
+private const val GOLDEN_ANGLE = 2.3999632f
+
+private fun confirmHaptic(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        HapticFeedbackConstants.CONFIRM
+    } else {
+        HapticFeedbackConstants.LONG_PRESS
+    }
+
+private fun fibonacciSphere(count: Int): List<FloatArray> {
+    val points = ArrayList<FloatArray>(count)
+    for (i in 0 until count) {
+        val y = 1f - 2f * (i + 0.5f) / count
+        val r = sqrt((1f - y * y).coerceAtLeast(0f))
+        val theta = i * GOLDEN_ANGLE
+        points += floatArrayOf(cos(theta) * r, y, sin(theta) * r)
+    }
+    return points
+}
 
 @Composable
 fun rememberMicClickHandler(
@@ -174,12 +203,18 @@ fun VoiceEntryDialogs(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val categories by viewModel.categoryOptions.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    var success by remember { mutableStateOf<VoiceEvent.Saved?>(null) }
     var saved by remember { mutableStateOf<VoiceEvent.Saved?>(null) }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 is VoiceEvent.Saved -> {
+                    success = event
+                    view.performHapticFeedback(confirmHaptic())
+                    delay(SUCCESS_ANIM_MS)
+                    success = null
                     saved = event
                     onSaved(event.expenseId)
                 }
@@ -247,6 +282,150 @@ fun VoiceEntryDialogs(
                 )
             }
         }
+
+        success?.let { event ->
+            DotSphereSuccessOverlay(
+                message = event.message,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DotSphereSuccessOverlay(
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    val c = AtelierTheme.colors
+    val wave = remember { Animatable(0f) }
+    val badgeScale = remember { Animatable(0.72f) }
+    val tickTrim = remember { Animatable(0f) }
+    val dots = remember { fibonacciSphere(96) }
+    LaunchedEffect(Unit) {
+        launch {
+            wave.animateTo(1f, tween(durationMillis = 780, easing = FastOutSlowInEasing))
+        }
+        launch {
+            delay(90)
+            badgeScale.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = 420f))
+        }
+        launch {
+            delay(210)
+            tickTrim.animateTo(1f, tween(durationMillis = 330, easing = FastOutSlowInEasing))
+        }
+    }
+    val details = message.removePrefix("Saved ")
+
+    Box(
+        modifier = modifier
+            .graphicsLayer { alpha = (wave.value * 10f).coerceIn(0f, 1f) }
+            .background(c.bg.copy(alpha = 0.97f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(modifier = Modifier.size(width = 236.dp, height = 188.dp)) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val progress = wave.value
+                val ease = 1f - (1f - progress) * (1f - progress)
+                val radius = (58f + 12f * ease).dp.toPx()
+
+                // Quiet halo + one thin ring leaving the tick badge.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            c.gold.copy(alpha = 0.04f + 0.08f * ease),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                        radius = radius * 1.3f,
+                    ),
+                    radius = radius * 1.3f,
+                    center = center,
+                )
+                drawCircle(
+                    color = c.gold.copy(alpha = 0.34f * (1f - progress)),
+                    radius = (28f + 46f * progress).dp.toPx(),
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx()),
+                )
+
+                val spin = 0.35f + progress * 0.45f
+                val cosY = cos(spin)
+                val sinY = sin(spin)
+                val tilt = 0.38f
+                val cosX = cos(tilt)
+                val sinX = sin(tilt)
+                val waveFront = 0.12f + progress * 1.12f
+                dots.forEachIndexed { index, dot ->
+                    val x1 = dot[0] * cosY + dot[2] * sinY
+                    val z1 = -dot[0] * sinY + dot[2] * cosY
+                    val y2 = dot[1] * cosX - z1 * sinX
+                    val z2 = dot[1] * sinX + z1 * cosX
+                    val depth = ((z2 + 1f) / 2f).coerceIn(0f, 1f)
+                    val projected = hypot(x1, y2)
+                    val delta = projected - waveFront
+                    val impact = exp(-(delta * delta) / 0.035f) * (1f - 0.25f * progress)
+                    val shiver = sin(progress * 8f + index * 1.7f) * 0.5f * impact
+                    drawCircle(
+                        color = if (depth > 0.55f) c.gold else c.gold2,
+                        alpha = (0.14f + depth * 0.46f + impact * 0.38f).coerceIn(0f, 0.9f),
+                        radius = (1.15f + depth * 0.95f + impact * 1.9f + shiver).dp.toPx(),
+                        center = Offset(center.x + x1 * radius, center.y + y2 * radius),
+                    )
+                }
+
+                val badgeRadius = 29.dp.toPx() * badgeScale.value
+                drawCircle(
+                    color = c.gold.copy(alpha = 0.12f),
+                    radius = badgeRadius * 1.34f,
+                    center = center,
+                )
+                drawCircle(color = c.ink, radius = badgeRadius, center = center)
+
+                val trim = tickTrim.value
+                if (trim > 0f) {
+                    val tick = Path().apply {
+                        moveTo(center.x - badgeRadius * 0.40f, center.y + badgeRadius * 0.02f)
+                        lineTo(center.x - badgeRadius * 0.10f, center.y + badgeRadius * 0.31f)
+                        lineTo(center.x + badgeRadius * 0.43f, center.y - badgeRadius * 0.29f)
+                    }
+                    val measure = PathMeasure().apply { setPath(tick, false) }
+                    val visible = Path()
+                    measure.getSegment(0f, measure.length * trim, visible, true)
+                    drawPath(
+                        path = visible,
+                        color = c.bg,
+                        style = Stroke(width = 3.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = buildAnnotatedString {
+                    append("Saved")
+                    withStyle(SpanStyle(color = c.gold)) { append(".") }
+                },
+                color = c.ink,
+                style = serifStyle(30f, 32f),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = details,
+                color = c.muted,
+                fontFamily = InterFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 260.dp),
+            )
+        }
     }
 }
 
@@ -272,6 +451,7 @@ private fun ListeningOverlay(
     onCancel: () -> Unit,
 ) {
     val c = AtelierTheme.colors
+    val view = LocalView.current
     val live = state.partialText.isNotBlank()
     var seconds by remember { mutableIntStateOf(0) }
     LaunchedEffect(live) {
@@ -281,6 +461,14 @@ private fun ListeningOverlay(
                 delay(1_000)
                 seconds++
             }
+        }
+    }
+    LaunchedEffect(live) {
+        if (!live) return@LaunchedEffect
+        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        while (true) {
+            delay(420)
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
     }
     val timer = "0:" + seconds.coerceAtLeast(0).toString().padStart(2, '0')
@@ -310,6 +498,7 @@ private fun ListeningOverlay(
                         .fillMaxSize()
                         .navigationBarsPadding()
                         .padding(start = 22.dp, end = 22.dp, bottom = 50.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
                         modifier = Modifier
@@ -356,7 +545,6 @@ private fun ListeningOverlay(
                     }
 
                     ListeningOrb(live = live, level = state.level, onClick = onDone)
-                    LiveWaveform(live = live)
 
                     Column(
                         modifier = Modifier
@@ -460,58 +648,75 @@ private fun PulsingDot(active: Boolean) {
 @Composable
 private fun ListeningOrb(live: Boolean, level: Float, onClick: () -> Unit) {
     val c = AtelierTheme.colors
-    val phase by rememberInfiniteTransition(label = "orb").animateFloat(
+    val spin by rememberInfiniteTransition(label = "dotSphereSpin").animateFloat(
         initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(if (live) 11000 else 16000, easing = LinearEasing)),
+        label = "dotSphereSpinAngle",
+    )
+    val breathe by rememberInfiniteTransition(label = "dotSphereBreathe").animateFloat(
+        initialValue = 0.35f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(if (live) 2800 else 3200, easing = LinearEasing)),
-        label = "orbPhase",
+        animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse),
+        label = "dotSphereBreatheValue",
     )
-    val swell by rememberInfiniteTransition(label = "orbSwell").animateFloat(
-        initialValue = 1f,
-        targetValue = 1.085f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
-        label = "orbSwellValue",
-    )
-    val levelAnim by animateFloatAsState(level, tween(120), label = "level")
+    val levelAnim by animateFloatAsState(level, tween(140), label = "level")
+    val dots = remember { fibonacciSphere(96) }
 
     Box(
         modifier = Modifier
-            .size(width = 220.dp, height = 200.dp)
-            .padding(top = 6.dp),
+            .size(width = 220.dp, height = 188.dp)
+            .padding(top = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val base = 48.dp.toPx()
-            if (live) {
-                repeat(3) { index ->
-                    val p = (phase + index / 3f) % 1f
-                    drawCircle(
-                        color = c.gold.copy(alpha = 0.75f * (1f - p)),
-                        radius = base * (1f + 1.05f * p),
-                        center = center,
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-                }
-            } else {
-                val scales = listOf(1.3f, 1.6f, 1.9f)
-                scales.forEachIndexed { index, scale ->
-                    val breathe = ((sin((phase + index * 0.16f) * 2f * PI.toFloat()) + 1f) / 2f)
-                    drawCircle(
-                        color = c.line2.copy(alpha = 0.25f + 0.60f * breathe),
-                        radius = base * scale,
-                        center = center,
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-                }
+            val liveLevel = if (live) levelAnim else 0f
+            val radius = 74.dp.toPx() * (1f + liveLevel * 0.055f + if (live) 0.008f * breathe else 0f)
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        c.gold.copy(alpha = if (live) 0.10f + 0.08f * liveLevel else 0.04f),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = radius * 1.25f,
+                ),
+                radius = radius * 1.25f,
+                center = center,
+            )
+
+            val cosY = cos(spin)
+            val sinY = sin(spin)
+            val tilt = 0.38f
+            val cosX = cos(tilt)
+            val sinX = sin(tilt)
+            dots.forEachIndexed { index, dot ->
+                val x1 = dot[0] * cosY + dot[2] * sinY
+                val z1 = -dot[0] * sinY + dot[2] * cosY
+                val y2 = dot[1] * cosX - z1 * sinX
+                val z2 = dot[1] * sinX + z1 * cosX
+                val depth = ((z2 + 1f) / 2f).coerceIn(0f, 1f)
+                val breath = if (live) sin(spin * 2f + index * 1.31f) * 0.025f * liveLevel else 0f
+                val projection = radius * (1f + breath)
+                val dotRadius = (1.2f + depth * 1.05f + liveLevel * 0.45f * depth).dp.toPx()
+                val dotAlpha = (0.16f + depth * 0.54f + (if (live) 0.10f * liveLevel * depth else 0f))
+                    .coerceIn(0f, 0.86f)
+                drawCircle(
+                    color = if (depth > 0.58f) c.gold else c.gold2,
+                    alpha = dotAlpha,
+                    radius = dotRadius,
+                    center = Offset(center.x + x1 * projection, center.y + y2 * projection),
+                )
             }
         }
 
         Box(
             modifier = Modifier
-                .size(96.dp)
+                .size(84.dp)
                 .graphicsLayer {
-                    val s = if (live) (swell + levelAnim * 0.04f) else 1f
+                    val s = if (live) 1f + 0.045f * levelAnim else 1f
                     scaleX = s
                     scaleY = s
                 }
@@ -535,47 +740,7 @@ private fun ListeningOrb(live: Boolean, level: Float, onClick: () -> Unit) {
                 imageVector = Icons.Rounded.Mic,
                 contentDescription = "Stop listening",
                 tint = c.onMic,
-                modifier = Modifier.size(38.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun LiveWaveform(live: Boolean) {
-    val c = AtelierTheme.colors
-    val phase by rememberInfiniteTransition(label = "wave").animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing)),
-        label = "wavePhase",
-    )
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(40.dp)
-            .padding(top = 4.dp),
-    ) {
-        val n = 44
-        val barWidth = 2.5.dp.toPx()
-        val gap = 3.dp.toPx()
-        val total = n * barWidth + (n - 1) * gap
-        val startX = (size.width - total) / 2f
-        repeat(n) { index ->
-            val envelope = sin(PI * (index + 0.5) / n).toFloat()
-            val baseDp = 4f + envelope * (4f + ((index * 37) % 12))
-            val shape = if (live) {
-                0.50f + 0.50f * abs(sin(phase + index * 0.55f))
-            } else {
-                1f
-            }
-            val factor = if (live) 1.4f * shape else 1f
-            val barHeight = (baseDp * factor).coerceIn(3.dp.value, 36.dp.value).dp.toPx()
-            drawRoundRect(
-                color = if (live) c.gold else c.line2,
-                topLeft = Offset(startX + index * (barWidth + gap), (size.height - barHeight) / 2f),
-                size = Size(barWidth, barHeight),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                modifier = Modifier.size(32.dp),
             )
         }
     }
@@ -839,57 +1004,28 @@ private fun ConfirmOverlay(
                         onValueChange = viewModel::onDescriptionChange,
                     )
 
-                    Box {
-                        ConfirmActionRow(
-                            label = "Category",
-                            onClick = { categoryOpen = true },
+                    ConfirmActionRow(
+                        label = "Category",
+                        onClick = { categoryOpen = true },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                CategoryTile(category = form.category, size = 28.dp)
-                                Text(
-                                    text = form.category.label,
-                                    color = c.ink,
-                                    fontFamily = InterFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 15.sp,
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = c.faint,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                        DropdownMenu(
-                            expanded = categoryOpen,
-                            onDismissRequest = { categoryOpen = false },
-                        ) {
-                            categories.forEach { category ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            CategoryTile(category = category, size = 26.dp)
-                                            Text(
-                                                text = category.label,
-                                                color = c.ink,
-                                                fontFamily = InterFamily,
-                                                fontSize = 14.sp,
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        viewModel.onCategoryChange(category)
-                                        categoryOpen = false
-                                    },
-                                )
-                            }
+                            CategoryTile(category = form.category, size = 28.dp)
+                            Text(
+                                text = form.category.label,
+                                color = c.ink,
+                                fontFamily = InterFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 15.sp,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = c.faint,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
 
@@ -942,6 +1078,18 @@ private fun ConfirmOverlay(
                 }
             }
         }
+    }
+
+    if (categoryOpen) {
+        CategoryPickerSheet(
+            categories = categories,
+            selected = form.category,
+            onSelect = { category ->
+                viewModel.onCategoryChange(category)
+                categoryOpen = false
+            },
+            onDismiss = { categoryOpen = false },
+        )
     }
 
     if (showDatePicker) {

@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.yappay.app.AppContainer
 import com.yappay.app.ExpenseApp
+import com.yappay.app.MainActivity
 import com.yappay.app.R
 import com.yappay.app.data.AppSettings
 import com.yappay.app.util.DateRanges
@@ -210,6 +211,19 @@ class ExpenseWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+
+            val openApp = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            val openAppPendingIntent = PendingIntent.getActivity(
+                context,
+                1,
+                openApp,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.widget_open_app, openAppPendingIntent)
             return views
         }
 

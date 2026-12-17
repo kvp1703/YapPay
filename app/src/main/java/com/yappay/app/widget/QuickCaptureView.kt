@@ -1,5 +1,6 @@
 package com.yappay.app.widget
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -7,6 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -18,6 +21,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -467,23 +471,53 @@ private class MicOrbView(
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = p.orbInk
+        strokeWidth = dp(4.2f)
+    }
     private val micIcon: Drawable? = ContextCompat.getDrawable(context, R.drawable.ic_widget_mic)
-    private val checkIcon: Drawable? = ContextCompat.getDrawable(context, R.drawable.ic_widget_check)
+    private val checkPath = Path()
+    private val checkMeasure = PathMeasure()
+    private val partialCheck = Path()
     private var fillShader: Shader? = null
     private var highlightShader: Shader? = null
     private var level = 0f
     private var pressed = false
     private var mode = OrbMode.MIC
+    private var checkProgress = 0f
+    private var checkAnimator: ValueAnimator? = null
 
     init {
         micIcon?.let { DrawableCompat.setTint(it, p.orbInk) }
-        checkIcon?.let { DrawableCompat.setTint(it, p.orbInk) }
     }
 
     fun setMode(value: OrbMode) {
         if (mode == value) return
         mode = value
+        checkAnimator?.cancel()
+        checkAnimator = null
+        checkProgress = 0f
+        if (value == OrbMode.CHECK) {
+            checkAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 520L
+                interpolator = DecelerateInterpolator(1.7f)
+                addUpdateListener { animator ->
+                    checkProgress = animator.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
         invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        checkAnimator?.cancel()
+        checkAnimator = null
+        super.onDetachedFromWindow()
     }
 
     fun setLevel(value: Float) {
@@ -538,7 +572,20 @@ private class MicOrbView(
         ringPaint.strokeWidth = dp(1f)
         canvas.drawCircle(cx, cy, maxRadius * 0.86f, ringPaint)
 
-        val scale = if (pressed) 0.93f else 1f
+        val checking = mode == OrbMode.CHECK
+        val cp = checkProgress
+        if (checking) {
+            // One quiet ripple as the tick draws itself.
+            ringPaint.color = withAlpha(p.gold2, 0.55f * (1f - cp))
+            ringPaint.strokeWidth = dp(1.4f)
+            canvas.drawCircle(cx, cy, maxRadius * (0.92f + 0.08f * cp), ringPaint)
+        }
+
+        val scale = when {
+            pressed -> 0.93f
+            checking -> 0.92f + 0.08f * cp.coerceIn(0f, 1f)
+            else -> 1f
+        }
         canvas.save()
         canvas.scale(scale, scale, cx, cy)
         fillPaint.shader = fillShader
@@ -547,15 +594,29 @@ private class MicOrbView(
         canvas.drawCircle(cx, cy, maxRadius * 0.83f, highlightPaint)
         canvas.restore()
 
-        val icon = if (mode == OrbMode.CHECK) checkIcon else micIcon
-        val size = (maxRadius * 0.90f).toInt()
-        icon?.setBounds(
-            (width - size) / 2,
-            (height - size) / 2,
-            (width + size) / 2,
-            (height + size) / 2,
-        )
-        icon?.draw(canvas)
+        if (checking) {
+            val tick = ((cp - 0.14f) / 0.72f).coerceIn(0f, 1f)
+            if (tick > 0f) {
+                val u = maxRadius * 0.62f
+                checkPath.reset()
+                checkPath.moveTo(cx - u * 0.52f, cy + u * 0.04f)
+                checkPath.lineTo(cx - u * 0.12f, cy + u * 0.44f)
+                checkPath.lineTo(cx + u * 0.58f, cy - u * 0.38f)
+                checkMeasure.setPath(checkPath, false)
+                partialCheck.reset()
+                checkMeasure.getSegment(0f, checkMeasure.length * tick, partialCheck, true)
+                canvas.drawPath(partialCheck, checkPaint)
+            }
+        } else {
+            val size = (maxRadius * 0.90f).toInt()
+            micIcon?.setBounds(
+                (width - size) / 2,
+                (height - size) / 2,
+                (width + size) / 2,
+                (height + size) / 2,
+            )
+            micIcon?.draw(canvas)
+        }
     }
 
     private fun withAlpha(color: Int, alpha: Float): Int = Color.argb(

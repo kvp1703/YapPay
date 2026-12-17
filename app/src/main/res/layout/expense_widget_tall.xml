@@ -54,6 +54,40 @@
             android:textAllCaps="true"
             android:textColor="@color/widget_muted"
             android:textSize="7.5sp" />
+
+        <LinearLayout
+            android:id="@+id/widget_open_app"
+            android:layout_width="wrap_content"
+            android:layout_height="24dp"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/widget_open_bg"
+            android:clickable="true"
+            android:contentDescription="@string/widget_open_app"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingEnd="7dp">
+
+            <ImageView
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_widget_open" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="2dp"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.10"
+                android:maxLines="1"
+                android:text="@string/widget_open"
+                android:textAllCaps="true"
+                android:textColor="@color/widget_gold"
+                android:textSize="7.5sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <TextView

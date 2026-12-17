@@ -522,6 +522,6 @@ class QuickCaptureActivity : Activity() {
         const val FINALIZE_TIMEOUT_MS = 7_000L
         const val ERROR_LINGER_MS = 6_000L
         const val PERMISSION_LINGER_MS = 8_000L
-        const val SAVED_LINGER_MS = 1_000L
+        const val SAVED_LINGER_MS = 1_100L
     }
 }

@@ -130,6 +130,7 @@ fun CategoryTile(
     modifier: Modifier = Modifier,
     voice: Boolean = false,
     onInk: Boolean = false,
+    iconContentDescription: String? = category.label,
 ) {
     val c = AtelierTheme.colors
     val accent = categoryAccent(category, onInk)
@@ -147,7 +148,7 @@ fun CategoryTile(
         ) {
             Icon(
                 imageVector = category.style().icon,
-                contentDescription = category.label,
+                contentDescription = iconContentDescription,
                 tint = accent,
                 modifier = Modifier.size(size * 0.5f),
             )

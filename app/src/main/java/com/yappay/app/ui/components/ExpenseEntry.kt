@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.DatePicker
@@ -48,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +107,7 @@ fun ExpenseEntryBody(
 ) {
     val c = AtelierTheme.colors
     var showDatePicker by remember { mutableStateOf(false) }
+    var showCategoryPicker by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -170,11 +170,9 @@ fun ExpenseEntryBody(
                 text = "Category",
                 modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 6.dp),
             )
-            CategoryChips(
-                selected = category,
-                options = categoryOptions,
-                onSelect = onCategoryChange,
-                onCreate = onCreateCategory,
+            CategorySelectorField(
+                category = category,
+                onClick = { showCategoryPicker = true },
             )
 
             Eyebrow(
@@ -221,6 +219,24 @@ fun ExpenseEntryBody(
         } else {
             Spacer(Modifier.height(34.dp))
         }
+    }
+
+    if (showCategoryPicker) {
+        CategoryPickerSheet(
+            categories = categoryOptions,
+            selected = category,
+            onSelect = { picked ->
+                showCategoryPicker = false
+                onCategoryChange(picked)
+            },
+            onDismiss = { showCategoryPicker = false },
+            onCreateCategory = onCreateCategory?.let { create ->
+                {
+                    showCategoryPicker = false
+                    create()
+                }
+            },
+        )
     }
 
     if (showDatePicker) {
@@ -361,79 +377,6 @@ private fun DescriptionField(
                     fontSize = 11.sp,
                     maxLines = 1,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryChips(
-    selected: CategoryRef,
-    options: List<CategoryRef>,
-    onSelect: (CategoryRef) -> Unit,
-    onCreate: (() -> Unit)?,
-) {
-    val c = AtelierTheme.colors
-    val categories = remember(selected, options) {
-        listOf(selected) + options.filter { it.key != selected.key }
-    }
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(categories, key = { it.key }) { category ->
-            val on = category.key == selected.key
-            Row(
-                modifier = Modifier
-                    .height(36.dp)
-                    .clip(CircleShape)
-                    .background(if (on) c.ink else c.card)
-                    .then(if (on) Modifier else Modifier.border(1.dp, c.line, CircleShape))
-                    .clickable { onSelect(category) }
-                    .padding(start = 5.dp, end = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CategoryTile(category = category, size = 26.dp, onInk = on)
-                Text(
-                    text = category.label,
-                    color = if (on) c.bg else c.ink,
-                    fontFamily = InterFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (onCreate != null) {
-            item(key = "new_category") {
-                Row(
-                    modifier = Modifier
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, c.line2, CircleShape)
-                        .clickable(onClick = onCreate)
-                        .padding(start = 10.dp, end = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = c.gold,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "New category",
-                        color = c.gold,
-                        fontFamily = InterFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                    )
-                }
             }
         }
     }
